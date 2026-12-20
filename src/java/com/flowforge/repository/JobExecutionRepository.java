@@ -1,5 +1,6 @@
 package com.flowforge.repository;
 
+import com.flowforge.model.Enums.JobStatus;
 import com.flowforge.model.JobExecution;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -30,4 +31,6 @@ public interface JobExecutionRepository extends JpaRepository<JobExecution, Long
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT j FROM JobExecution j WHERE j.status = 'RUNNING' AND j.lastHeartbeat < :cutoff")
     List<JobExecution> findZombieJobsForUpdate(@Param("cutoff") LocalDateTime cutoff);
+
+    long countByStatus(JobStatus status);
 }

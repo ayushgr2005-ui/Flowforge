@@ -39,6 +39,7 @@ public class JobFailureService {
             long delayMillis = (1L << Math.min(nextAttempt, 10)) * 1000L;
             record.setRetryCount(nextAttempt);
             record.setStatus(JobStatus.READY);
+            record.setOutputData("RETRY #" + nextAttempt + " SCHEDULED: " + reason);
             record.setLastHeartbeat(LocalDateTime.now());
             jobExecutionRepo.save(record);
             producer.enqueueOutboxAfterDelay(executionId, jobId, nextAttempt, inputContext, delayMillis);
@@ -47,6 +48,7 @@ public class JobFailureService {
 
         record.setRetryCount(nextAttempt);
         record.setStatus(JobStatus.DEAD_LETTER);
+        record.setOutputData("DEAD_LETTER: " + reason);
         record.setCompletedAt(LocalDateTime.now());
         jobExecutionRepo.save(record);
         producer.enqueueDlqOutbox(executionId, jobId, reason);

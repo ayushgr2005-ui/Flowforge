@@ -162,7 +162,7 @@
      * If the frontend is served through a reverse proxy, this
      * can instead be changed to an empty string.
      */
-    const API_BASE = 'http://localhost:8081';
+    const API_BASE = window.location.protocol === 'file:' ? 'http://localhost:8081' : '';
 
     let selectedWorkflowId = null;
     let pollInterval = null;

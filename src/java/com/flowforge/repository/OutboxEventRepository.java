@@ -15,6 +15,9 @@ import java.time.LocalDateTime;
 @Repository
 public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> {
     List<OutboxEvent> findTop50ByProcessedFalseOrderByCreatedAtAsc();
+    List<OutboxEvent> findTop100ByOrderByCreatedAtDesc();
+    long countByProcessedFalse();
+    long countByTopicContainingIgnoreCase(String fragment);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM OutboxEvent e WHERE e.processed = false AND (e.availableAt IS NULL OR e.availableAt <= :now) ORDER BY e.createdAt ASC")

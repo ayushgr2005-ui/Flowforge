@@ -9,4 +9,6 @@ import java.util.List;
 public interface JobDependencyRepository extends JpaRepository<JobDependency, Long> {
     List<JobDependency> findByJobId(Long jobId);
     List<JobDependency> findByDependsOnJobId(Long dependsOnJobId);
+    boolean existsByJobIdAndDependsOnJobId(Long jobId, Long dependsOnJobId);
+    void deleteByJobIdOrDependsOnJobId(Long jobId, Long dependsOnJobId);
 }

@@ -1,118 +1,80 @@
-# FlowForge — Distributed Workflow & Job Execution Engine
+# FlowForge — Distributed Workflow & DAG Execution Engine
 
-FlowForge is a backend systems project that executes dependency graphs (DAGs) of jobs with asynchronous workers, durable event publishing, retries, and observability. It is designed as a portfolio-grade engineering project: the README documents the architecture and known trade-offs rather than claiming production certification.
+FlowForge is a distributed backend systems platform that executes dependency graphs (DAGs) of jobs with asynchronous Kafka workers, durable transactional outbox publishing, Redis token locks, exponential retry/DLQ routing, crash recovery, Prometheus observability, and a full **React + Vite Product Website & Interactive DAG Control Plane**.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Client --> API[Spring Boot REST API]
-    API --> PG[(PostgreSQL)]
+    UI[React + Vite DAG Studio] --> API[Spring Boot 3 REST API]
+    API --> DAG[Kahn's DAG Validator]
+    API --> PG[(PostgreSQL 15)]
     API --> Outbox[Transactional Outbox]
-    Outbox --> Kafka[(Kafka)]
+    Outbox --> Kafka[(Apache Kafka)]
     Kafka --> Worker[Worker Consumer]
-    Worker --> Redis[(Redis token lock)]
+    Worker --> Redis[(Redis Token Lock)]
     Worker --> PG
     Worker --> Coordinator[Execution Coordinator]
     Coordinator --> Outbox
-    Worker --> Metrics[Actuator / Micrometer]
+    Worker --> Metrics[Micrometer / Prometheus]
 ```
 
-- **Java 17 + Spring Boot 3** REST API and worker.
-- **PostgreSQL + Spring Data JPA** workflow, job, dependency, execution, and outbox persistence.
-- **DAG validation** using Kahn's topological-sort algorithm; cycles are rejected before a run starts.
-- **Kafka** asynchronous job dispatch and worker consumption.
-- **Transactional outbox** separates database writes from event publishing.
-- **Redis** token-based worker locks. Retry timing is stored in PostgreSQL outbox rows, so Redis is not the source of truth for retry delivery.
-- **Retry + DLQ** exponential retry delay persisted with the job state and outbox event in one database transaction; exhausted jobs are published to a dead-letter topic through the same outbox.
-- **Crash recovery** periodic heartbeat sweep for stale RUNNING jobs.
-- **Micrometer / Spring Actuator** health and Prometheus metrics.
-- **Static dashboard** served by Spring Boot at `/`.
+### Core Engineering Highlights
+- **Java 17 + Spring Boot 3** REST API, scheduler, and Kafka worker engine.
+- **React 19 + Vite 6 Product Website & DAG Control Plane (`frontend/`)**:
+  - **Editorial Landing Site (`/`)** with live animated 4-node ETL DAG preview, reliability pipeline explorer, architecture blueprint, and API reference.
+  - **Interactive DAG Studio**: Auto-layered SVG topological DAG graph (Kahn's layout), live status transitions (`BLOCKED → READY → RUNNING → SUCCESS / RETRYING / DEAD_LETTER`), node inspector, workflow/job/dependency builder, and one-click cycle-guard rejection demo.
+  - **Outbox & DLQ Inspector**: Real-time table of `workflow-job-execution` & `workflow-job-dlq` outbox events with `availableAt` retry timestamps and JSON payloads.
+  - **Executions & Prometheus Console**: Pipeline run history and live `/actuator/prometheus` scrape telemetry.
+  - **Dual Mode**: Connects automatically to the live Spring Boot API when running, and seamlessly runs an in-browser simulator when exploring without Docker.
+- **DAG Validation (`DagValidationService`)**: Kahn's topological sort rejects cycles, self-loops, duplicates, and cross-workflow edges on both dependency creation and workflow trigger.
+- **Transactional Outbox (`OutboxPublisherService`)**: Atomically persists workflow state changes and Kafka event intents in PostgreSQL with `PESSIMISTIC_WRITE` row locking and `availableAt` scheduling.
+- **Dual-Layer Idempotency**: Redis token-based worker locks paired with authoritative PostgreSQL `READY → RUNNING` claim transitions matching retry attempt numbers.
+- **Exponential Retry + DLQ + Crash Recovery**: Transactional retries persisted in PostgreSQL, exhausted jobs routed to `workflow-job-dlq`, and stale `RUNNING` jobs swept by `HeartbeatSweeperService`.
+- **Observability**: Spring Actuator health checks, Micrometer + Prometheus registry (`micrometer-registry-prometheus`), and OpenAPI Swagger UI.
 
-## Run locally (Docker)
+## Quick Start
 
-Prerequisites: Docker Desktop with Compose v2. From the project directory:
-
+### 1. Start the Full Backend Stack (Docker)
 ```bash
 docker compose up --build -d
 docker compose ps
-docker compose logs -f app
 ```
-
-Open:
-- Dashboard: http://localhost:8081/
+- Legacy static dashboard: http://localhost:8081/
 - Health: http://localhost:8081/actuator/health
 - Prometheus metrics: http://localhost:8081/actuator/prometheus
-- Swagger UI: http://localhost:8081/swagger-ui/index.html (if enabled in the build)
-- Workflows API: http://localhost:8081/api/workflows
+- Swagger UI: http://localhost:8081/swagger-ui/index.html
 
-To stop: `docker compose down`. To remove local database/Redis data too: `docker compose down -v` (destructive).
-
-Default credentials are **for local development only**. Copy `.env.example` to `.env` and change `POSTGRES_PASSWORD` before sharing/deploying. Do not expose these ports publicly.
-
-## Quick API walkthrough
-
-The database initializer creates a sample four-node workflow when the workflow table is empty. List workflows first; use the returned ID rather than assuming it is `1`.
-
+### 2. Start the Product Website & DAG Control Plane (`frontend/`)
 ```bash
-curl http://localhost:8081/api/workflows
+cd frontend
+npm install
+npm run dev
 ```
+*(Or double-click `START_FRONTEND.cmd` on Windows.)* Open **http://localhost:5173** — it proxies `/api` and `/actuator` to `http://localhost:8081` automatically, or switches to Interactive Simulator mode if Docker isn't running.
 
-Create a workflow and jobs (job type is one of `LOG`, `COMPUTE`, `TRANSFORM`, `HTTP_DISPATCH`):
-
-```bash
-curl -X POST http://localhost:8081/api/workflows ^
-  -H "Content-Type: application/json" ^
-  -d "{\"name\":\"Demo pipeline\"}"
-
-curl -X POST http://localhost:8081/api/jobs ^
-  -H "Content-Type: application/json" ^
-  -d "{\"workflowId\":2,\"name\":\"ingest\",\"type\":\"LOG\",\"payload\":\"seed\"}"
-```
-
-A dependency is expressed as `jobId` depends on `dependsOnJobId` (the child waits for the parent):
-
-```bash
-curl -X POST http://localhost:8081/api/dependencies ^
-  -H "Content-Type: application/json" ^
-  -d "{\"jobId\":4,\"dependsOnJobId\":3}"
-```
-
-Trigger and inspect a run:
-
-```bash
-curl -X POST http://localhost:8081/api/executions/trigger/1
-curl http://localhost:8081/api/executions/1/status
-```
-
-The examples use Windows CMD line continuation. In PowerShell, `curl` may alias `Invoke-WebRequest`; use `curl.exe` or run the requests on one line. Replace IDs with IDs returned by your API calls.
-
-## API endpoints
+## API Endpoints
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/api/workflows` | List workflows |
-| `POST` | `/api/workflows` | Create workflow: `{"name":"..."}` |
+| `POST` | `/api/workflows` | Create workflow (`{"name":"..."}`) |
 | `GET` | `/api/workflows/{id}/jobs` | List jobs in a workflow |
-| `POST` | `/api/jobs` | Create a job |
-| `POST` | `/api/dependencies` | Add a dependency edge |
-| `POST` | `/api/executions/trigger/{workflowId}` | Validate and trigger a workflow |
-| `GET` | `/api/executions/{executionId}/status` | Inspect job execution states |
-| `GET` | `/actuator/health` | Service health |
-| `GET` | `/actuator/prometheus` | Metrics scrape endpoint |
+| `GET` | `/api/workflows/{id}/dependencies` | List DAG dependency edges |
+| `POST` | `/api/jobs` | Create a job (`LOG`, `COMPUTE`, `TRANSFORM`, `HTTP_DISPATCH`) |
+| `DELETE` | `/api/jobs/{jobId}` | Delete a job and its connected edges |
+| `POST` | `/api/dependencies` | Add dependency edge (validated acyclic immediately) |
+| `DELETE` | `/api/dependencies/{id}` | Remove dependency edge |
+| `POST` | `/api/executions/trigger/{workflowId}` | Validate DAG & trigger async execution |
+| `GET` | `/api/executions` | List recent workflow runs (up to 50) |
+| `GET` | `/api/executions/{executionId}/status` | Inspect per-job execution states & retries |
+| `GET` | `/api/outbox` | Inspect recent outbox & DLQ events |
+| `GET` | `/api/dashboard/summary` | Aggregated KPI counts |
+| `GET` | `/actuator/health` | Service health check |
+| `GET` | `/actuator/prometheus` | Prometheus metrics scrape endpoint |
 
-## Engineering notes / limitations
-
-This repository is a strong systems-oriented portfolio foundation, but **a Docker build and end-to-end run must pass in your environment before claiming it is production-ready**. At-least-once delivery is the practical model: workers should remain idempotent because events may be delivered more than once. The sample task handlers are simulations, not a sandbox for arbitrary user code. The heartbeat sweeper and outbox publisher need load/failure testing before production use; a production deployment should add authentication/authorization, request validation, schema migrations (Flyway/Liquibase), structured logging, distributed tracing, integration tests with Testcontainers, and a secured secrets strategy. The outbox intentionally provides at-least-once publication, not exactly-once external side effects.
-
-## Suggested portfolio demo
-
-1. Start the stack and show `/actuator/health`.
-2. Trigger the sample ETL DAG.
-3. Show the parallel B/C branches waiting on A, then D waiting for both branches.
-4. Show the execution status endpoint and Prometheus counters.
-5. Explain the transactional outbox, retry/backoff, idempotency, and the trade-offs of distributed locks.
-
-## Resume bullet (only after verifying locally)
-
-Built **FlowForge**, a distributed DAG workflow engine using Java 17, Spring Boot, PostgreSQL, Kafka, and Redis, implementing cycle validation, asynchronous job dispatch, transactional outbox publishing, retry/DLQ handling, worker-heartbeat recovery, and Micrometer observability.
+## Engineering Trade-offs & Notes
+- Delivery semantics are **at-least-once**; consumers remain idempotent via DB claim transitions.
+- Retry timing lives in PostgreSQL outbox rows (`availableAt`), so Redis restarts cannot drop scheduled retries.
+- Sample task handlers simulate latency and transient 504 faults safely rather than executing arbitrary user code.
+- Production hardening roadmap: auth/RBAC, Flyway migrations, Testcontainers integration tests, and structured tracing.

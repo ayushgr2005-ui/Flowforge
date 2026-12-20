@@ -37,6 +37,7 @@ public class OutboxEvent {
     }
 
     public Long getId() { return id; }
+    public String getAggregateType() { return aggregateType; }
     public String getTopic() { return topic; }
     public String getAggregateId() { return aggregateId; }
     public String getPayload() { return payload; }

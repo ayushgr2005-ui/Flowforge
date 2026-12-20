@@ -26,5 +26,7 @@ public class WorkflowExecution {
     public Long getWorkflowId() { return workflowId; }
     public Enums.ExecutionStatus getStatus() { return status; }
     public void setStatus(Enums.ExecutionStatus status) { this.status = status; }
+    public LocalDateTime getStartedAt() { return startedAt; }
+    public LocalDateTime getEndedAt() { return endedAt; }
     public void setEndedAt(LocalDateTime endedAt) { this.endedAt = endedAt; }
 }
