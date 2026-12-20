@@ -22,7 +22,7 @@ export default function DagCanvas({
   const layout = useMemo(
     () =>
       computeDagLayout(jobs, dependencies, {
-        nodeWidth: compact ? 186 : 214,
+        nodeWidth: compact ? 204 : 230,
         nodeHeight: compact ? 74 : 88,
         colGap: compact ? 64 : 88,
         rowGap: compact ? 28 : 38,
@@ -115,7 +115,8 @@ export default function DagCanvas({
           const statusKey = exec?.status || 'IDLE';
           const meta = STATUS_META[statusKey] || STATUS_META.IDLE;
           const isSelected = selectedJobId === job.id;
-          const title = job.name.length > 24 ? `${job.name.slice(0, 23)}…` : job.name;
+          const maxChars = compact ? 26 : 29;
+          const title = job.name.length > maxChars ? `${job.name.slice(0, maxChars - 1)}…` : job.name;
 
           return (
             <g
